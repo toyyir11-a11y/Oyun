@@ -1,0 +1,1082 @@
+<!DOCTYPE html>
+<html lang="tr" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>HTML Oynatıcı</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script>
+        // Tailwind temasını yapılandır
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* İnce kaydırma çubuğu */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #020617;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 999px;
+        }
+
+        /* Sürükle-bırak alanı vurgusu */
+        .drag-active {
+            border-color: #6366f1 !important;
+            background-color: rgba(99, 102, 241, 0.14) !important;
+            transform: scale(1.01);
+        }
+
+        /* Dokunmatik tepkisellik ve gecikme azaltma */
+        button,
+        a,
+        [role="button"] {
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Sanal tam ekran görünümü */
+        body.is-virtual-fs {
+            overflow: hidden !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            width: 100vw !important;
+            height: 100dvh !important;
+        }
+
+        body.is-virtual-fs header,
+        body.is-virtual-fs #toast-container {
+            display: none !important;
+        }
+
+        body.is-virtual-fs main {
+            max-width: 100vw !important;
+            width: 100vw !important;
+            height: 100dvh !important;
+            padding: 0 !important;
+            margin: 0 !important;
+        }
+
+        #player-container.virtual-fullscreen {
+            position: fixed !important;
+            inset: 0 !important;
+            width: 100vw !important;
+            height: 100dvh !important;
+            min-height: 100dvh !important;
+            border-radius: 0 !important;
+            border: 0 !important;
+            z-index: 5000;
+        }
+
+        /* Tam ekran içi yüzen kontrol kutusu */
+        #fs-controls {
+            display: none;
+            position: fixed;
+            top: 12px;
+            right: 12px;
+            z-index: 9500;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 6px;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #fs-controls.active {
+            display: flex;
+        }
+
+        #fs-pill {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 3px;
+            border-radius: 9999px;
+            border: 1.5px solid transparent;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+        }
+
+        /* Düzenleme modu aktifken parlak vurgu ve dokunma kilidi */
+        #fs-controls.edit-mode {
+            touch-action: none;
+        }
+        #fs-controls.edit-mode #fs-pill {
+            border-color: #38bdf8;
+            background-color: rgba(15, 23, 42, 0.92);
+            box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.35), 0 10px 25px rgba(0, 0, 0, 0.6);
+            cursor: grab;
+        }
+        #fs-controls.edit-mode.dragging #fs-pill {
+            cursor: grabbing;
+            box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.6), 0 14px 32px rgba(0, 0, 0, 0.75);
+        }
+
+        /* Zoom & Düzenle paneli: kapalıyken kesinlikle display: none */
+        #zoom-panel {
+            display: none;
+            flex-direction: column;
+            gap: 6px;
+        }
+        #zoom-panel.open {
+            display: flex;
+        }
+
+        /* Zoom ölçekleme kapsayıcısı */
+        #frame-zoom-wrapper {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            position: relative;
+            background: #000;
+        }
+
+        #game-frame {
+            width: 100%;
+            height: 100%;
+            border: 0;
+            display: block;
+            background: #fff;
+            transform-origin: top left;
+            transition: transform 0.12s ease-out;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-[100dvh] flex flex-col font-sans antialiased selection:bg-indigo-500/30 selection:text-indigo-200 overflow-x-hidden">
+
+    <!-- Üst Menü -->
+    <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
+        <div class="w-full max-w-7xl mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
+            <!-- Sol: Logo & Başlık -->
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                <div class="w-8 h-8 shrink-0 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+                    <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </div>
+                <div class="min-w-0 flex flex-col">
+                    <h1 class="text-sm sm:text-base font-bold tracking-tight text-white truncate leading-tight">HTML Oynatıcı</h1>
+                    <span id="current-file-badge" class="hidden text-[11px] text-slate-400 truncate leading-tight"></span>
+                </div>
+            </div>
+
+            <!-- Sağ: Aksiyon Butonları (Oyun yüklendiğinde görünür) -->
+            <div id="action-buttons" class="hidden items-center gap-1.5 shrink-0">
+                <button id="btn-reload" type="button" title="Yeniden Başlat" aria-label="Yeniden Başlat"
+                    class="w-9 h-9 sm:w-auto sm:px-3 flex items-center justify-center gap-1.5 text-xs font-medium text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700/80 rounded-xl transition active:scale-95">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                    <span class="hidden md:inline">Yeniden Başlat</span>
+                </button>
+
+                <button id="btn-new-file" type="button" title="Yeni Dosya" aria-label="Yeni Dosya"
+                    class="w-9 h-9 sm:w-auto sm:px-3 flex items-center justify-center gap-1.5 text-xs font-medium text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700/80 rounded-xl transition active:scale-95">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    <span class="hidden md:inline">Yeni Dosya</span>
+                </button>
+
+                <button id="btn-fullscreen" type="button" title="Tam Ekran" aria-label="Tam Ekran"
+                    class="h-9 px-3 sm:px-3.5 flex items-center justify-center gap-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl shadow-lg shadow-indigo-600/25 transition active:scale-95 whitespace-nowrap">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+                    </svg>
+                    <span class="hidden sm:inline">Tam Ekran</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Bildirim Kutusu -->
+    <div id="toast-container" class="hidden fixed bottom-4 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-xs z-[9999] pointer-events-none">
+        <div id="toast-box" class="px-3.5 py-2.5 rounded-xl border shadow-2xl backdrop-blur-md text-xs sm:text-sm font-medium text-center sm:text-left"></div>
+    </div>
+
+    <!-- Tam Ekran Yüzen Kontrol Kutusu -->
+    <div id="fs-controls">
+        <div id="fs-pill">
+            <!-- Büyüteç Butonu -->
+            <button id="btn-toggle-zoom" type="button" title="Yakınlaştırma ve Düzenle" aria-label="Yakınlaştırma ve Düzenle"
+                class="w-8 h-8 rounded-full bg-slate-950/75 hover:bg-indigo-600/90 border border-white/25 text-white backdrop-blur-md flex items-center justify-center shadow-lg transition active:scale-90">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
+                </svg>
+            </button>
+
+            <!-- Çıkış Butonu -->
+            <button id="btn-exit-fs" type="button" title="Tam Ekrandan Çık" aria-label="Tam Ekrandan Çık"
+                class="w-8 h-8 rounded-full bg-slate-950/75 hover:bg-red-600/90 border border-white/25 text-white backdrop-blur-md flex items-center justify-center shadow-lg transition active:scale-90 text-xs font-bold leading-none">
+                ✕
+            </button>
+        </div>
+
+        <!-- Açılır Kontrol Paneli -->
+        <div id="zoom-panel" class="p-2 rounded-2xl bg-slate-950/92 border border-white/20 backdrop-blur-md text-white shadow-2xl text-xs font-semibold">
+            <div class="flex items-center rounded-xl bg-white/5 overflow-hidden border border-white/10">
+                <button id="btn-zoom-out" type="button" title="Küçült" aria-label="Küçült"
+                    class="w-9 h-8 flex items-center justify-center hover:bg-white/15 active:bg-white/25 transition text-sm">−</button>
+                <button id="btn-zoom-reset" type="button" title="Sıfırla (%100)"
+                    class="px-2.5 h-8 min-w-[52px] flex items-center justify-center hover:bg-white/15 active:bg-white/25 transition tabular-nums">100%</button>
+                <button id="btn-zoom-in" type="button" title="Büyüt" aria-label="Büyüt"
+                    class="w-9 h-8 flex items-center justify-center hover:bg-white/15 active:bg-white/25 transition text-sm">+</button>
+            </div>
+            <button id="btn-edit-pos" type="button" aria-pressed="false"
+                class="w-full px-3 py-2 rounded-xl bg-white/10 hover:bg-sky-600/80 border border-white/15 text-white flex items-center justify-center gap-1.5 transition active:scale-95 whitespace-nowrap">
+                <span id="edit-pos-label">✋ Düzenle</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Kod Yapıştırma Modalı -->
+    <div id="code-modal" class="hidden fixed inset-0 z-[8000] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+        <div class="w-full max-w-2xl bg-slate-900 border border-slate-700/80 rounded-3xl p-4 sm:p-6 shadow-2xl flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <h3 class="text-base sm:text-lg font-bold text-white">HTML Kodunu Yapıştır</h3>
+                <button id="btn-close-modal" type="button" aria-label="Kapat"
+                    class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition">✕</button>
+            </div>
+            <input id="raw-code-title" type="text" maxlength="80" placeholder="Oyun veya dosya adı (isteğe bağlı)"
+                class="w-full bg-slate-950 border border-slate-800 focus:border-indigo-500 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-200 placeholder-slate-600 outline-none transition">
+            <textarea id="raw-code-input" rows="10" placeholder="<!DOCTYPE html>&#10;<html>&#10;  <body>&#10;    <h1>Merhaba Dünya!</h1>&#10;  </body>&#10;</html>"
+                class="w-full bg-slate-950 border border-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 rounded-2xl p-3.5 text-xs sm:text-sm font-mono text-slate-200 placeholder-slate-600 outline-none resize-y transition"></textarea>
+            <div class="flex items-center justify-between gap-2 pt-1">
+                <span class="text-[11px] sm:text-xs text-slate-400">Kodun izole alanda güvenle çalışır ve listeye eklenir.</span>
+                <div class="flex items-center gap-2">
+                    <button id="btn-cancel-modal" type="button" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium transition">İptal</button>
+                    <button id="btn-run-code" type="button" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs sm:text-sm shadow-lg shadow-indigo-600/25 transition active:scale-95 flex items-center gap-1.5">
+                        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                            <path d="M8 5v14l11-7z"/>
+                        </svg>
+                        Çalıştır
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Eklenen Dosyalar Modalı -->
+    <div id="saved-modal" class="hidden fixed inset-0 z-[8000] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+        <div class="w-full max-w-lg bg-slate-900 border border-slate-700/80 rounded-3xl p-4 sm:p-6 shadow-2xl flex flex-col gap-3 max-h-[82dvh]">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <h3 class="text-base sm:text-lg font-bold text-white">Eklenenler</h3>
+                    <span id="saved-modal-count" class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">0</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button id="btn-clear-saved" type="button"
+                        class="hidden px-2.5 py-1.5 rounded-xl bg-red-950/60 hover:bg-red-900/80 text-red-300 border border-red-500/30 text-xs font-medium transition">Tümünü Sil</button>
+                    <button id="btn-close-saved-modal" type="button" aria-label="Kapat"
+                        class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition">✕</button>
+                </div>
+            </div>
+            <p class="text-xs text-slate-400">Önceden eklediğin dosyaya dokunarak tekrar çalıştırabilirsin.</p>
+            <div id="saved-list" class="flex-1 overflow-y-auto flex flex-col gap-2 pr-1"></div>
+        </div>
+    </div>
+
+    <!-- Ana İçerik -->
+    <main class="flex-1 flex flex-col w-full max-w-7xl mx-auto px-3 sm:px-5 py-3 sm:py-5">
+
+        <!-- 1. GİRİŞ EKRANI -->
+        <section id="landing-view" class="flex-1 flex flex-col items-center justify-center max-w-2xl w-full mx-auto py-4">
+            <div class="text-center mb-6 px-2">
+                <h2 class="text-2xl sm:text-4xl font-bold text-white tracking-tight mb-2">
+                    HTML Dosyalarını <span class="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 to-violet-400">Tam Ekran Oyna</span>
+                </h2>
+                <p class="text-slate-400 text-xs sm:text-sm max-w-md mx-auto">
+                    Cihazındaki <code class="text-indigo-300">.html</code> oyununu seç, sürükleyip bırak veya kodunu yapıştırıp kenarlıksız tam ekranda anında çalıştır.
+                </p>
+            </div>
+
+            <!-- Sürükle-Bırak / Dosya Seçme Alanı -->
+            <div id="drop-zone" class="group w-full border-2 border-dashed border-slate-700 hover:border-indigo-500/80 bg-slate-900/50 hover:bg-slate-900/80 rounded-3xl p-8 sm:p-12 text-center transition-all duration-200 cursor-pointer flex flex-col items-center justify-center">
+                <input type="file" id="file-input" accept=".html,.htm,text/html" class="hidden">
+
+                <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center mb-4 group-hover:scale-105 transition-transform">
+                    <svg class="w-7 h-7 sm:w-8 sm:h-8 text-indigo-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                    </svg>
+                </div>
+
+                <p class="text-base sm:text-lg font-semibold text-white mb-1">HTML dosyasını buraya bırak veya seç</p>
+                <p class="text-xs text-slate-400 mb-5">Desteklenen: <strong>.html</strong> / <strong>.htm</strong></p>
+
+                <div class="flex flex-wrap items-center justify-center gap-2.5">
+                    <button type="button" id="btn-select-file" class="px-5 py-2.5 sm:px-6 sm:py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs sm:text-sm shadow-lg shadow-indigo-600/25 transition active:scale-95">
+                        Dosya Ekle
+                    </button>
+                    <button type="button" id="btn-open-code-modal" class="px-5 py-2.5 sm:px-6 sm:py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 font-semibold text-xs sm:text-sm transition active:scale-95">
+                        Kod Ekle
+                    </button>
+                    <button type="button" id="btn-open-saved-modal" class="inline-flex items-center gap-2 px-5 py-2.5 sm:px-6 sm:py-3 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-indigo-200 border border-indigo-500/30 font-semibold text-xs sm:text-sm transition active:scale-95">
+                        <span>Eklenenler</span>
+                        <span id="saved-count-badge" class="px-2 py-0.5 text-[11px] rounded-full bg-indigo-500/20 text-indigo-300 tabular-nums">0</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Örnek Oyun Yükle -->
+            <div class="mt-6 flex flex-col sm:flex-row items-center justify-center gap-2.5">
+                <span class="text-xs text-slate-500">Hemen denemek ister misin?</span>
+                <button id="btn-load-demo" type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-violet-500/50 text-violet-300 text-xs sm:text-sm font-medium transition active:scale-95">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    Örnek Oyun Yükle
+                </button>
+            </div>
+        </section>
+
+        <!-- 2. OYNATICI EKRANI -->
+        <section id="player-view" class="hidden flex-1 flex flex-col">
+            <div id="player-container" class="relative w-full flex-1 min-h-[75dvh] bg-black border border-slate-800 rounded-2xl overflow-hidden shadow-2xl shadow-black/60">
+                <div id="frame-zoom-wrapper">
+                    <iframe
+                        id="game-frame"
+                        sandbox="allow-scripts allow-same-origin allow-forms allow-pointer-lock"
+                        allow="autoplay; gamepad; pointer-lock"
+                        title="HTML İçerik Oynatıcı">
+                    </iframe>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        // Tüm oynatıcı mantığını izole kapsamda çalıştır
+        (() => {
+            // --- DOM Elemanları ---
+            const landingView = document.getElementById('landing-view');
+            const playerView = document.getElementById('player-view');
+            const playerContainer = document.getElementById('player-container');
+            const gameFrame = document.getElementById('game-frame');
+            const actionButtons = document.getElementById('action-buttons');
+            const currentFileBadge = document.getElementById('current-file-badge');
+
+            const dropZone = document.getElementById('drop-zone');
+            const fileInput = document.getElementById('file-input');
+            const btnSelectFile = document.getElementById('btn-select-file');
+            const btnOpenCodeModal = document.getElementById('btn-open-code-modal');
+            const btnOpenSavedModal = document.getElementById('btn-open-saved-modal');
+            const savedCountBadge = document.getElementById('saved-count-badge');
+            const savedModal = document.getElementById('saved-modal');
+            const savedModalCount = document.getElementById('saved-modal-count');
+            const savedList = document.getElementById('saved-list');
+            const btnCloseSavedModal = document.getElementById('btn-close-saved-modal');
+            const btnClearSaved = document.getElementById('btn-clear-saved');
+            const codeModal = document.getElementById('code-modal');
+            const btnCloseModal = document.getElementById('btn-close-modal');
+            const btnCancelModal = document.getElementById('btn-cancel-modal');
+            const rawCodeTitle = document.getElementById('raw-code-title');
+            const rawCodeInput = document.getElementById('raw-code-input');
+            const btnRunCode = document.getElementById('btn-run-code');
+            const btnLoadDemo = document.getElementById('btn-load-demo');
+
+            const btnReload = document.getElementById('btn-reload');
+            const btnNewFile = document.getElementById('btn-new-file');
+            const btnFullscreen = document.getElementById('btn-fullscreen');
+
+            const fsControls = document.getElementById('fs-controls');
+            const fsPill = document.getElementById('fs-pill');
+            const btnToggleZoom = document.getElementById('btn-toggle-zoom');
+            const zoomPanel = document.getElementById('zoom-panel');
+            const btnExitFs = document.getElementById('btn-exit-fs');
+            const btnZoomOut = document.getElementById('btn-zoom-out');
+            const btnZoomReset = document.getElementById('btn-zoom-reset');
+            const btnZoomIn = document.getElementById('btn-zoom-in');
+            const btnEditPos = document.getElementById('btn-edit-pos');
+            const editPosLabel = document.getElementById('edit-pos-label');
+
+            const toastContainer = document.getElementById('toast-container');
+            const toastBox = document.getElementById('toast-box');
+
+            // --- Durum Değişkenleri ---
+            const PILL_POS_KEY = 'html_oynatici_pill_pos_v2';
+            const SAVED_ITEMS_KEY = 'html_oynatici_saved_items_v1';
+            let currentBlobUrl = null;
+            let lastHtmlContent = '';
+            let lastTitle = 'HTML Dosyası';
+            let currentZoom = 100;
+            let toastTimer = null;
+
+            // Sürükleme durumu
+            let isEditMode = false;
+            let isDragging = false;
+            let dragStartX = 0;
+            let dragStartY = 0;
+            let pillStartLeft = 0;
+            let pillStartTop = 0;
+            let activePointerId = null;
+
+            // --- Bildirim Kutusu ---
+            function showToast(message, type = 'info') {
+                clearTimeout(toastTimer);
+                toastBox.textContent = message;
+                if (type === 'error') {
+                    toastBox.className = 'px-3.5 py-2.5 rounded-xl border border-red-500/40 bg-red-950/90 text-red-200 shadow-2xl backdrop-blur-md text-xs sm:text-sm font-medium text-center sm:text-left';
+                } else if (type === 'success') {
+                    toastBox.className = 'px-3.5 py-2.5 rounded-xl border border-emerald-500/40 bg-emerald-950/90 text-emerald-200 shadow-2xl backdrop-blur-md text-xs sm:text-sm font-medium text-center sm:text-left';
+                } else {
+                    toastBox.className = 'px-3.5 py-2.5 rounded-xl border border-slate-700 bg-slate-900/95 text-slate-200 shadow-2xl backdrop-blur-md text-xs sm:text-sm font-medium text-center sm:text-left';
+                }
+                toastContainer.classList.remove('hidden');
+                toastTimer = setTimeout(() => {
+                    toastContainer.classList.add('hidden');
+                }, 2600);
+            }
+
+            // --- Zoom Kontrolü ---
+            function applyZoom(percent) {
+                currentZoom = Math.min(200, Math.max(50, percent));
+                const scale = currentZoom / 100;
+                gameFrame.style.width = (100 / scale) + '%';
+                gameFrame.style.height = (100 / scale) + '%';
+                gameFrame.style.transform = `scale(${scale})`;
+                btnZoomReset.textContent = `${currentZoom}%`;
+            }
+
+            function setZoomPanelOpen(open) {
+                zoomPanel.classList.toggle('open', open);
+                if (!open && isEditMode) {
+                    setEditMode(false);
+                }
+            }
+
+            btnToggleZoom.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (isDragging) return;
+                const willOpen = !zoomPanel.classList.contains('open');
+                setZoomPanelOpen(willOpen);
+            });
+
+            btnZoomOut.addEventListener('click', (e) => {
+                e.stopPropagation();
+                applyZoom(currentZoom - 10);
+            });
+
+            btnZoomReset.addEventListener('click', (e) => {
+                e.stopPropagation();
+                applyZoom(100);
+            });
+
+            btnZoomIn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                applyZoom(currentZoom + 10);
+            });
+
+            // --- HTML İçeriğini Yükle ve Çalıştır ---
+            function launchHtml(htmlString, title = 'HTML Dosyası', options = {}) {
+                const { saveToHistory = true } = options;
+                try {
+                    if (currentBlobUrl) {
+                        URL.revokeObjectURL(currentBlobUrl);
+                        currentBlobUrl = null;
+                    }
+                    lastHtmlContent = htmlString;
+                    lastTitle = title;
+
+                    if (saveToHistory) {
+                        saveHtmlItem(title, htmlString);
+                    }
+
+                    const blob = new Blob([htmlString], { type: 'text/html;charset=utf-8' });
+                    currentBlobUrl = URL.createObjectURL(blob);
+                    gameFrame.src = currentBlobUrl;
+
+                    currentFileBadge.textContent = title;
+                    currentFileBadge.classList.remove('hidden');
+
+                    landingView.classList.add('hidden');
+                    playerView.classList.remove('hidden');
+                    actionButtons.classList.remove('hidden');
+                    actionButtons.classList.add('flex');
+
+                    applyZoom(100);
+                } catch (_) {
+                    showToast('Dosya yüklenirken bir hata oluştu.', 'error');
+                }
+            }
+
+            function returnToLanding() {
+                exitVirtualFullscreen();
+                if (currentBlobUrl) {
+                    URL.revokeObjectURL(currentBlobUrl);
+                    currentBlobUrl = null;
+                }
+                gameFrame.src = 'about:blank';
+                playerView.classList.add('hidden');
+                landingView.classList.remove('hidden');
+                actionButtons.classList.add('hidden');
+                actionButtons.classList.remove('flex');
+                currentFileBadge.classList.add('hidden');
+                fileInput.value = '';
+            }
+
+            btnNewFile.addEventListener('click', returnToLanding);
+
+            // --- Eklenenler Listesi (localStorage) ---
+            function getSavedItems() {
+                try {
+                    const raw = localStorage.getItem(SAVED_ITEMS_KEY);
+                    if (!raw) return [];
+                    const parsed = JSON.parse(raw);
+                    return Array.isArray(parsed) ? parsed : [];
+                } catch (_) {
+                    return [];
+                }
+            }
+
+            function updateSavedBadges(items) {
+                const count = items.length;
+                savedCountBadge.textContent = String(count);
+                savedModalCount.textContent = String(count);
+                btnClearSaved.classList.toggle('hidden', count === 0);
+            }
+
+            function formatBytes(bytes) {
+                if (bytes < 1024) return bytes + ' B';
+                if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+                return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+            }
+
+            function saveHtmlItem(title, htmlString) {
+                const items = getSavedItems();
+                const bytes = new Blob([htmlString]).size;
+                const filtered = items.filter((item) => item.title !== title);
+                const nextItems = [
+                    {
+                        id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+                        title: title || 'HTML Dosyası',
+                        html: htmlString,
+                        size: bytes,
+                        updatedAt: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
+                    },
+                    ...filtered
+                ].slice(0, 20);
+
+                try {
+                    localStorage.setItem(SAVED_ITEMS_KEY, JSON.stringify(nextItems));
+                    updateSavedBadges(nextItems);
+                } catch (_) {
+                    showToast('Dosya büyük olduğu için Eklenenler listesine kaydedilemedi.', 'info');
+                    updateSavedBadges(items);
+                }
+            }
+
+            function deleteSavedItem(id) {
+                const nextItems = getSavedItems().filter((item) => item.id !== id);
+                try {
+                    localStorage.setItem(SAVED_ITEMS_KEY, JSON.stringify(nextItems));
+                } catch (_) {}
+                updateSavedBadges(nextItems);
+                renderSavedList();
+            }
+
+            function clearSavedItems() {
+                try {
+                    localStorage.removeItem(SAVED_ITEMS_KEY);
+                } catch (_) {}
+                updateSavedBadges([]);
+                renderSavedList();
+                showToast('Eklenenler listesi temizlendi.', 'info');
+            }
+
+            function renderSavedList() {
+                const items = getSavedItems();
+                updateSavedBadges(items);
+                savedList.innerHTML = '';
+
+                if (items.length === 0) {
+                    const empty = document.createElement('div');
+                    empty.className = 'py-8 text-center text-xs sm:text-sm text-slate-400 bg-slate-950/60 border border-slate-800/80 rounded-2xl';
+                    empty.textContent = 'Henüz eklenmiş bir dosya veya kod yok.';
+                    savedList.appendChild(empty);
+                    return;
+                }
+
+                items.forEach((item) => {
+                    const row = document.createElement('div');
+                    row.className = 'flex items-center justify-between gap-2 p-3 rounded-2xl bg-slate-950/80 hover:bg-slate-800/70 border border-slate-800 transition';
+
+                    const runBtn = document.createElement('button');
+                    runBtn.type = 'button';
+                    runBtn.className = 'flex-1 min-w-0 text-left flex flex-col gap-0.5 cursor-pointer py-1';
+                    runBtn.addEventListener('click', () => {
+                        closeSavedModal();
+                        launchHtml(item.html, item.title, { saveToHistory: true });
+                    });
+
+                    const nameEl = document.createElement('span');
+                    nameEl.className = 'text-xs sm:text-sm font-semibold text-white truncate';
+                    nameEl.textContent = item.title;
+
+                    const metaEl = document.createElement('span');
+                    metaEl.className = 'text-[11px] text-slate-400';
+                    metaEl.textContent = `${formatBytes(item.size || 0)} • ${item.updatedAt || ''}`;
+
+                    runBtn.appendChild(nameEl);
+                    runBtn.appendChild(metaEl);
+
+                    const delBtn = document.createElement('button');
+                    delBtn.type = 'button';
+                    delBtn.title = 'Listeden Sil';
+                    delBtn.ariaLabel = 'Listeden Sil';
+                    delBtn.className = 'w-8 h-8 shrink-0 rounded-xl bg-slate-900 hover:bg-red-950/80 text-slate-400 hover:text-red-300 border border-slate-800 flex items-center justify-center text-xs transition';
+                    delBtn.textContent = '🗑';
+                    delBtn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        deleteSavedItem(item.id);
+                    });
+
+                    row.appendChild(runBtn);
+                    row.appendChild(delBtn);
+                    savedList.appendChild(row);
+                });
+            }
+
+            function openSavedModal(e) {
+                if (e) e.stopPropagation();
+                renderSavedList();
+                savedModal.classList.remove('hidden');
+            }
+
+            function closeSavedModal() {
+                savedModal.classList.add('hidden');
+            }
+
+            btnOpenSavedModal.addEventListener('click', openSavedModal);
+            btnCloseSavedModal.addEventListener('click', closeSavedModal);
+            btnClearSaved.addEventListener('click', clearSavedItems);
+            savedModal.addEventListener('click', (e) => {
+                if (e.target === savedModal) closeSavedModal();
+            });
+
+            updateSavedBadges(getSavedItems());
+
+            // --- Kontrol Kutusu Konumlandırma & Sürükleme ---
+            function clampPillInsideViewport(targetLeft, targetTop) {
+                const pad = 10;
+                const rect = fsControls.getBoundingClientRect();
+                const width = rect.width || 80;
+                const height = rect.height || 40;
+                const maxLeft = Math.max(pad, window.innerWidth - width - pad);
+                const maxTop = Math.max(pad, window.innerHeight - height - pad);
+
+                const baseLeft = typeof targetLeft === 'number' ? targetLeft : rect.left;
+                const baseTop = typeof targetTop === 'number' ? targetTop : rect.top;
+
+                const clampedLeft = Math.min(Math.max(baseLeft, pad), maxLeft);
+                const clampedTop = Math.min(Math.max(baseTop, pad), maxTop);
+
+                fsControls.style.left = clampedLeft + 'px';
+                fsControls.style.top = clampedTop + 'px';
+                fsControls.style.right = 'auto';
+
+                fsControls.style.alignItems =
+                    clampedLeft + width / 2 < window.innerWidth / 2
+                        ? 'flex-start'
+                        : 'flex-end';
+
+                return { left: clampedLeft, top: clampedTop };
+            }
+
+            function savePillPosition(left, top) {
+                try {
+                    localStorage.setItem(PILL_POS_KEY, JSON.stringify({ left, top }));
+                } catch (_) {}
+            }
+
+            function loadPillPosition() {
+                try {
+                    const raw = localStorage.getItem(PILL_POS_KEY);
+                    if (!raw) return;
+                    const pos = JSON.parse(raw);
+                    if (typeof pos.left === 'number' && typeof pos.top === 'number') {
+                        clampPillInsideViewport(pos.left, pos.top);
+                    }
+                } catch (_) {}
+            }
+
+            function onPillPointerDown(e) {
+                if (!isEditMode) return;
+                const rect = fsControls.getBoundingClientRect();
+                isDragging = true;
+                activePointerId = e.pointerId;
+                dragStartX = e.clientX;
+                dragStartY = e.clientY;
+                pillStartLeft = rect.left;
+                pillStartTop = rect.top;
+                fsControls.classList.add('dragging');
+                try {
+                    fsPill.setPointerCapture(e.pointerId);
+                } catch (_) {}
+            }
+
+            function onPillPointerMove(e) {
+                if (!isDragging || (activePointerId !== null && e.pointerId !== activePointerId)) return;
+                const dx = e.clientX - dragStartX;
+                const dy = e.clientY - dragStartY;
+                clampPillInsideViewport(pillStartLeft + dx, pillStartTop + dy);
+            }
+
+            function onPillPointerUp(e) {
+                if (!isDragging || (activePointerId !== null && e.pointerId !== activePointerId)) return;
+                isDragging = false;
+                activePointerId = null;
+                fsControls.classList.remove('dragging');
+                const pos = clampPillInsideViewport();
+                savePillPosition(pos.left, pos.top);
+                try {
+                    fsPill.releasePointerCapture(e.pointerId);
+                } catch (_) {}
+            }
+
+            function attachDragListeners() {
+                fsPill.addEventListener('pointerdown', onPillPointerDown);
+                fsPill.addEventListener('pointermove', onPillPointerMove);
+                fsPill.addEventListener('pointerup', onPillPointerUp);
+                fsPill.addEventListener('pointercancel', onPillPointerUp);
+            }
+
+            function detachDragListeners() {
+                fsPill.removeEventListener('pointerdown', onPillPointerDown);
+                fsPill.removeEventListener('pointermove', onPillPointerMove);
+                fsPill.removeEventListener('pointerup', onPillPointerUp);
+                fsPill.removeEventListener('pointercancel', onPillPointerUp);
+                isDragging = false;
+                activePointerId = null;
+                fsControls.classList.remove('dragging');
+            }
+
+            function setEditMode(enabled) {
+                isEditMode = enabled;
+                fsControls.classList.toggle('edit-mode', enabled);
+                btnEditPos.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+
+                if (enabled) {
+                    btnEditPos.classList.remove('bg-white/10', 'border-white/15');
+                    btnEditPos.classList.add('bg-sky-600', 'border-sky-400');
+                    editPosLabel.textContent = '✓ Tamam';
+                    attachDragListeners();
+                    showToast('Butonu parmağınla veya fareyle istediğin yere taşı.', 'info');
+                } else {
+                    detachDragListeners();
+                    btnEditPos.classList.add('bg-white/10', 'border-white/15');
+                    btnEditPos.classList.remove('bg-sky-600', 'border-sky-400');
+                    editPosLabel.textContent = '✋ Düzenle';
+                }
+            }
+
+            btnEditPos.addEventListener('click', (e) => {
+                e.stopPropagation();
+                setEditMode(!isEditMode);
+            });
+
+            window.addEventListener('resize', () => {
+                if (fsControls.classList.contains('active')) {
+                    clampPillInsideViewport();
+                }
+            });
+
+            // --- Dosya Seçme ve Sürükle-Bırak ---
+            function handleFile(file) {
+                if (!file) return;
+                const isHtml = file.type === 'text/html' || /\.html?$/i.test(file.name);
+                if (!isHtml) {
+                    showToast('Lütfen geçerli bir .html veya .htm dosyası seç.', 'error');
+                    return;
+                }
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    const text = typeof ev.target?.result === 'string' ? ev.target.result : '';
+                    launchHtml(text, file.name, { saveToHistory: true });
+                };
+                reader.onerror = () => {
+                    showToast('Dosya okunamadı.', 'error');
+                };
+                reader.readAsText(file, 'utf-8');
+            }
+
+            btnSelectFile.addEventListener('click', (e) => {
+                e.stopPropagation();
+                fileInput.click();
+            });
+
+            dropZone.addEventListener('click', () => {
+                fileInput.click();
+            });
+
+            fileInput.addEventListener('change', (e) => {
+                const file = e.target.files?.[0];
+                if (file) handleFile(file);
+            });
+
+            ['dragenter', 'dragover'].forEach((eventName) => {
+                dropZone.addEventListener(eventName, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropZone.classList.add('drag-active');
+                });
+            });
+
+            ['dragleave', 'drop'].forEach((eventName) => {
+                dropZone.addEventListener(eventName, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropZone.classList.remove('drag-active');
+                });
+            });
+
+            dropZone.addEventListener('drop', (e) => {
+                const file = e.dataTransfer?.files?.[0];
+                if (file) handleFile(file);
+            });
+
+            // --- Kod Yapıştırma Modalı ---
+            function openCodeModal(e) {
+                if (e) e.stopPropagation();
+                codeModal.classList.remove('hidden');
+                rawCodeInput.focus();
+            }
+
+            function closeCodeModal() {
+                codeModal.classList.add('hidden');
+            }
+
+            btnOpenCodeModal.addEventListener('click', openCodeModal);
+            btnCloseModal.addEventListener('click', closeCodeModal);
+            btnCancelModal.addEventListener('click', closeCodeModal);
+            codeModal.addEventListener('click', (e) => {
+                if (e.target === codeModal) closeCodeModal();
+            });
+
+            btnRunCode.addEventListener('click', () => {
+                const code = rawCodeInput.value.trim();
+                const customTitle = rawCodeTitle.value.trim() || 'Özel HTML Kodu';
+                if (!code) {
+                    showToast('Lütfen önce HTML kodunu yapıştır.', 'error');
+                    return;
+                }
+                closeCodeModal();
+                launchHtml(code, customTitle, { saveToHistory: true });
+            });
+
+            // --- Yeniden Başlat ---
+            btnReload.addEventListener('click', () => {
+                if (lastHtmlContent) {
+                    launchHtml(lastHtmlContent, lastTitle, { saveToHistory: false });
+                    showToast('Yeniden başlatıldı.', 'success');
+                }
+            });
+
+            // --- Sanal Tam Ekran ---
+            function enterVirtualFullscreen() {
+                playerContainer.classList.add('virtual-fullscreen');
+                document.body.classList.add('is-virtual-fs');
+                fsControls.classList.add('active');
+                setZoomPanelOpen(false);
+                setEditMode(false);
+                loadPillPosition();
+            }
+
+            function exitVirtualFullscreen() {
+                setEditMode(false);
+                setZoomPanelOpen(false);
+                playerContainer.classList.remove('virtual-fullscreen');
+                document.body.classList.remove('is-virtual-fs');
+                fsControls.classList.remove('active');
+            }
+
+            btnFullscreen.addEventListener('click', enterVirtualFullscreen);
+            btnExitFs.addEventListener('click', (e) => {
+                e.stopPropagation();
+                exitVirtualFullscreen();
+            });
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') {
+                    if (!savedModal.classList.contains('hidden')) {
+                        closeSavedModal();
+                    } else if (!codeModal.classList.contains('hidden')) {
+                        closeCodeModal();
+                    } else if (document.body.classList.contains('is-virtual-fs')) {
+                        exitVirtualFullscreen();
+                    }
+                }
+            });
+
+            // --- Örnek Oyun Yükle: Neon Top ---
+            btnLoadDemo.addEventListener('click', () => {
+                const demoHtml = `<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Neon Top</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: radial-gradient(circle at top, #1e1b4b, #020617 70%); font-family: system-ui, sans-serif; color: #fff; touch-action: none; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #hud { position: fixed; top: 14px; left: 16px; display: flex; gap: 16px; font-weight: 700; font-size: 16px; pointer-events: none; z-index: 5; text-shadow: 0 2px 8px rgba(0,0,0,0.6); }
+  #overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(2,6,23,0.78); backdrop-filter: blur(8px); text-align: center; padding: 24px; z-index: 10; }
+  button { margin-top: 20px; padding: 13px 34px; font-size: 16px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #6366f1, #8b5cf6); border: none; border-radius: 14px; cursor: pointer; box-shadow: 0 8px 24px rgba(99,102,241,0.45); }
+  button:active { transform: scale(0.95); }
+</style>
+</head>
+<body>
+  <div id="hud">
+    <span>Skor: <span id="score">0</span></span>
+    <span id="lives">❤️❤️❤️</span>
+  </div>
+  <canvas id="c"></canvas>
+  <div id="overlay">
+    <h1 id="title" style="font-size: 32px; margin-bottom: 8px;">Neon Top</h1>
+    <p id="sub" style="color: #cbd5e1; font-size: 14px; max-width: 280px;">Parmağını kaydır, fareyi hareket ettir veya ◀ ▶ ok tuşlarını kullan!</p>
+    <button id="play">Oyna</button>
+  </div>
+<script>
+  const c = document.getElementById('c');
+  const ctx = c.getContext('2d');
+  const scoreEl = document.getElementById('score');
+  const livesEl = document.getElementById('lives');
+  const overlay = document.getElementById('overlay');
+  const titleEl = document.getElementById('title');
+  const subEl = document.getElementById('sub');
+  const playBtn = document.getElementById('play');
+
+  let w, h, paddle, ball, score = 0, lives = 3, running = false;
+  const keys = { left: false, right: false };
+
+  function resize() {
+    w = c.width = window.innerWidth;
+    h = c.height = window.innerHeight;
+    if (paddle) {
+      paddle.w = Math.min(150, Math.max(90, w * 0.28));
+      paddle.y = h - 46;
+      paddle.x = Math.min(Math.max(paddle.x, 0), w - paddle.w);
+    }
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function resetBall() {
+    ball = { x: w / 2, y: h * 0.22, r: 11, vx: (Math.random() > 0.5 ? 1 : -1) * 4.4, vy: 4.8 };
+  }
+
+  function start() {
+    score = 0; lives = 3;
+    paddle = { w: Math.min(150, Math.max(90, w * 0.28)), h: 14, x: w / 2 - 50, y: h - 46 };
+    resetBall();
+    scoreEl.textContent = score;
+    livesEl.textContent = '❤️❤️❤️';
+    overlay.style.display = 'none';
+    running = true;
+    loop();
+  }
+
+  function moveTo(x) {
+    if (!paddle) return;
+    paddle.x = Math.min(Math.max(x - paddle.w / 2, 0), w - paddle.w);
+  }
+  window.addEventListener('pointermove', e => {
+    if (e.pointerType === 'mouse' || e.pointerType === 'touch' || e.pointerType === 'pen') {
+      moveTo(e.clientX);
+    }
+  }, { passive: true });
+  window.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+      moveTo(e.clientX);
+    }
+  }, { passive: true });
+  window.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+  });
+  window.addEventListener('keyup', e => {
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+  });
+
+  function loop() {
+    if (!running) return;
+    ctx.clearRect(0, 0, w, h);
+
+    if (keys.left) paddle.x = Math.max(0, paddle.x - 9);
+    if (keys.right) paddle.x = Math.min(w - paddle.w, paddle.x + 9);
+
+    ball.x += ball.vx;
+    ball.y += ball.vy;
+
+    if (ball.x - ball.r < 0 || ball.x + ball.r > w) ball.vx *= -1;
+    if (ball.y - ball.r < 0) ball.vy *= -1;
+
+    if (ball.vy > 0 && ball.y + ball.r >= paddle.y && ball.y - ball.r <= paddle.y + paddle.h && ball.x >= paddle.x && ball.x <= paddle.x + paddle.w) {
+      ball.vy = -Math.min(Math.abs(ball.vy) * 1.05, 13.5);
+      ball.vx = ((ball.x - (paddle.x + paddle.w / 2)) / (paddle.w / 2)) * 7.8;
+      score += 10;
+      scoreEl.textContent = score;
+    }
+
+    if (ball.y - ball.r > h) {
+      lives--;
+      livesEl.textContent = '❤️'.repeat(Math.max(0, lives));
+      if (lives <= 0) {
+        running = false;
+        titleEl.textContent = 'Oyun Bitti!';
+        subEl.textContent = 'Skorun: ' + score;
+        playBtn.textContent = 'Tekrar Oyna';
+        overlay.style.display = 'flex';
+        return;
+      }
+      resetBall();
+    }
+
+    ctx.fillStyle = '#818cf8';
+    ctx.shadowColor = '#6366f1';
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.roundRect(paddle.x, paddle.y, paddle.w, paddle.h, 7);
+    ctx.fill();
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    requestAnimationFrame(loop);
+  }
+
+  playBtn.addEventListener('click', start);
+<\/script>
+</body>
+</html>`;
+                launchHtml(demoHtml, 'Örnek Oyun - Neon Top.html');
+            });
+        })();
+    </script>
+</body>
+</html>
