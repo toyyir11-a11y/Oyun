@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="tr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Model Görüntüleyici — Sketchfab Tarzı</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.158.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'] },
+          colors: {
+            sketchfab: {
+              bg: '#0c0f14',
+              panel: 'rgba(18, 23, 32, 0.78)',
+              border: 'rgba(255, 255, 255, 0.09)',
+              accent: '#1caad9',
+              accentHover: '#28bce9',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background-color: #0c0f14; color: #f3f4f6;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      user-select: none; -webkit-user-select: none;
+    }
+    #canvas-container { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 1; }
+    canvas { display: block; width: 100%; height: 100%; outline: none; }
+    input[type="range"] {
+      -webkit-appearance: none; appearance: none; background: rgba(255,255,255,.14);
+      height: 6px; border-radius: 9999px; outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 16px; height: 16px;
+      border-radius: 9999px; background: #1caad9; cursor: pointer;
+      border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.45);
+      transition: transform .15s ease, background-color .15s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.12); background: #28bce9; }
+    .glass-panel {
+      background: rgba(16,21,30,.78); backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,.09);
+      box-shadow: 0 12px 32px rgba(0,0,0,.45);
+    }
+    .drag-overlay-active {
+      background: rgba(28,170,217,.14); backdrop-filter: blur(8px);
+      border: 2px dashed #1caad9;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div id="drop-overlay" class="fixed inset-0 z-40 hidden items-center justify-center p-6 pointer-events-none transition-all duration-150">
+    <div class="glass-panel drag-overlay-active rounded-2xl px-8 py-10 max-w-md w-full text-center">
+      <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1caad9]/20 text-[#1caad9]">
+        <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" /></svg>
+      </div>
+      <p class="text-lg font-semibold text-white">3D Model Dosyasını Buraya Bırak</p>
+      <p class="mt-1 text-sm text-gray-300">.GLB, .GLTF, .OBJ veya .STL formatları desteklenir</p>
+    </div>
+  </div>
+
+  <header class="fixed top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <div class="glass-panel rounded-2xl px-3.5 py-2.5 flex items-center gap-3 pointer-events-auto max-w-full">
+      <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#1caad9] to-[#0f6d8c] text-white shadow-md">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
+      </div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-semibold tracking-tight text-white truncate">3D Görüntüleyici</span>
+          <span class="hidden md:inline-flex items-center rounded-md bg-[#1caad9]/15 px-2 py-0.5 text-[11px] font-medium text-[#4cc9f0]">Stüdyo Işığı</span>
+        </div>
+        <p id="active-model-label" class="text-xs text-gray-400 truncate">Örnek Model: Geometrik Heykel</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 pointer-events-auto ml-auto">
+      <input type="file" id="file-input" accept=".glb,.gltf,.obj,.stl,model/gltf-binary,model/gltf+json,application/octet-stream" class="hidden" />
+      <button id="upload-btn" type="button" class="flex items-center gap-2 rounded-xl bg-[#1caad9] hover:bg-[#28bce9] active:scale-[0.98] px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-[#1caad9]/25 transition cursor-pointer">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
+        <span>Model Yükle</span>
+      </button>
+      <button id="toggle-inspector-btn" type="button" aria-label="Ayarlar ve Model Bilgisi Paneli" class="glass-panel hover:bg-white/10 active:scale-[0.98] rounded-xl p-2.5 text-gray-200 transition cursor-pointer">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" /></svg>
+      </button>
+    </div>
+  </header>
+
+  <aside id="inspector-panel" class="fixed top-20 right-3 sm:right-4 bottom-24 sm:bottom-20 z-20 w-[calc(100vw-1.5rem)] max-w-xs glass-panel rounded-2xl p-4 overflow-y-auto transition-all duration-200 flex flex-col gap-5">
+    <section>
+      <div class="flex items-center justify-between mb-2.5">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-400">Model Bilgisi</h2>
+        <button id="load-sample-btn" type="button" class="text-xs font-medium text-[#4cc9f0] hover:text-white transition cursor-pointer">Örnek Modele Dön</button>
+      </div>
+      <div class="rounded-xl bg-white/[0.04] border border-white/[0.06] p-3 space-y-2 text-xs">
+        <div class="flex justify-between gap-2"><span class="text-gray-400">Dosya:</span><span id="info-filename" class="font-medium text-gray-100 text-right truncate max-w-[175px]">Ornek_Heykel.procedural</span></div>
+        <div class="flex justify-between gap-2"><span class="text-gray-400">Üçgen Sayısı:</span><span id="info-triangles" class="font-mono font-medium text-gray-100">—</span></div>
+        <div class="flex justify-between gap-2"><span class="text-gray-400">Köşe (Vertex):</span><span id="info-vertices" class="font-mono font-medium text-gray-100">—</span></div>
+        <div class="flex justify-between gap-2"><span class="text-gray-400">Boyutlar (G×Y×D):</span><span id="info-dimensions" class="font-mono font-medium text-gray-100">—</span></div>
+      </div>
+    </section>
+    <section class="space-y-3.5">
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-400">Görünüm ve Sahne</h2>
+      <div class="grid grid-cols-2 gap-2">
+        <button id="wireframe-btn" type="button" class="flex items-center justify-center gap-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] px-3 py-2.5 text-xs font-medium text-gray-200 transition cursor-pointer">
+          <svg class="w-4 h-4 text-[#4cc9f0]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16M8 6v12M16 6v12" /></svg><span>Tel Kafes</span>
+        </button>
+        <button id="autorotate-btn" type="button" class="flex items-center justify-center gap-1.5 rounded-xl bg-[#1caad9]/20 border border-[#1caad9]/50 px-3 py-2.5 text-xs font-medium text-white transition cursor-pointer">
+          <svg class="w-4 h-4 text-[#4cc9f0]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg><span>Oto Döndür</span>
+        </button>
+      </div>
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between text-xs"><label for="env-intensity-slider" class="text-gray-300 font-medium">Işık Şiddeti</label><span id="env-intensity-value" class="font-mono text-gray-400">1.00</span></div>
+        <input id="env-intensity-slider" type="range" min="0.2" max="2.5" step="0.05" value="1.0" class="w-full" />
+      </div>
+      <div class="space-y-2">
+        <span class="block text-xs text-gray-300 font-medium">Arka Plan Rengi</span>
+        <div class="flex items-center gap-2.5">
+          <button type="button" data-bg="#0c0f14" aria-label="Koyu Lacivert Siyah" class="bg-swatch h-8 w-8 rounded-full border-2 border-[#1caad9] ring-2 ring-[#1caad9]/30 transition cursor-pointer" style="background-color:#0c0f14"></button>
+          <button type="button" data-bg="#1e2430" aria-label="Stüdyo Koyu Gri" class="bg-swatch h-8 w-8 rounded-full border-2 border-white/20 hover:border-white/50 transition cursor-pointer" style="background-color:#1e2430"></button>
+          <button type="button" data-bg="#2b1b3d" aria-label="Mor Stüdyo" class="bg-swatch h-8 w-8 rounded-full border-2 border-white/20 hover:border-white/50 transition cursor-pointer" style="background-color:#2b1b3d"></button>
+          <button type="button" data-bg="#122b29" aria-label="Zümrüt Koyu" class="bg-swatch h-8 w-8 rounded-full border-2 border-white/20 hover:border-white/50 transition cursor-pointer" style="background-color:#122b29"></button>
+          <button type="button" data-bg="#e5e7eb" aria-label="Açık Stüdyo" class="bg-swatch h-8 w-8 rounded-full border-2 border-white/20 hover:border-white/50 transition cursor-pointer" style="background-color:#e5e7eb"></button>
+        </div>
+      </div>
+    </section>
+    <section class="mt-auto pt-3 border-t border-white/[0.08] text-[11px] text-gray-400 space-y-1">
+      <p class="font-semibold text-gray-300">Kamera Kontrolleri</p>
+      <p>• <span class="text-gray-200">Sol Tık / Tek Parmak:</span> Döndür (Orbit)</p>
+      <p>• <span class="text-gray-200">Sağ Tık / İki Parmak:</span> Kaydır (Pan)</p>
+      <p>• <span class="text-gray-200">Tekerlek / Kıstırma:</span> Yakınlaştır / Uzaklaştır</p>
+    </section>
+  </aside>
+
+  <div class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 glass-panel rounded-2xl px-2.5 py-2 max-w-[95vw]">
+    <button id="reset-camera-btn" type="button" class="flex items-center gap-1.5 rounded-xl hover:bg-white/10 active:scale-[0.98] px-3 py-2 text-xs font-medium text-gray-100 transition cursor-pointer" title="Kamerayı Sıfırla (R)">
+      <svg class="w-4 h-4 text-[#4cc9f0]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg><span>Kamerayı Sıfırla</span>
+    </button>
+    <div class="h-5 w-px bg-white/10"></div>
+    <button id="quick-wireframe-btn" type="button" class="flex items-center gap-1.5 rounded-xl hover:bg-white/10 active:scale-[0.98] px-3 py-2 text-xs font-medium text-gray-200 transition cursor-pointer" title="Tel Kafes Modu">
+      <svg class="w-4 h-4 text-gray-300" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z" /></svg><span class="hidden sm:inline">Tel Kafes</span>
+    </button>
+    <button id="quick-autorotate-btn" type="button" class="flex items-center gap-1.5 rounded-xl bg-[#1caad9]/20 hover:bg-[#1caad9]/30 active:scale-[0.98] px-3 py-2 text-xs font-medium text-white transition cursor-pointer" title="Otomatik Döndürme">
+      <svg class="w-4 h-4 text-[#4cc9f0]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg><span class="hidden sm:inline">Döndür</span>
+    </button>
+    <button id="anim-toggle-btn" type="button" class="hidden items-center gap-1.5 rounded-xl hover:bg-white/10 active:scale-[0.98] px-3 py-2 text-xs font-medium text-amber-300 transition cursor-pointer" title="Animasyonu Oynat / Durdur">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" /><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg><span id="anim-toggle-label">Animasyon</span>
+    </button>
+  </div>
+
+  <div id="toast-box" role="status" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 hidden max-w-md w-[92vw] rounded-2xl px-4 py-3 text-xs sm:text-sm font-medium shadow-2xl border transition-all">
+    <div class="flex items-start gap-2.5">
+      <span id="toast-icon" class="mt-0.5 shrink-0"></span>
+      <p id="toast-message" class="leading-relaxed flex-1"></p>
+      <button id="toast-close" type="button" aria-label="Kapat" class="text-current/70 hover:text-current ml-2 cursor-pointer">✕</button>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+    import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    const container = document.getElementById('canvas-container');
+    const fileInput = document.getElementById('file-input');
+    const uploadBtn = document.getElementById('upload-btn');
+    const dropOverlay = document.getElementById('drop-overlay');
+    const inspectorPanel = document.getElementById('inspector-panel');
+    const toggleInspectorBtn = document.getElementById('toggle-inspector-btn');
+    const loadSampleBtn = document.getElementById('load-sample-btn');
+    const activeModelLabel = document.getElementById('active-model-label');
+    const infoFilename = document.getElementById('info-filename');
+    const infoTriangles = document.getElementById('info-triangles');
+    const infoVertices = document.getElementById('info-vertices');
+    const infoDimensions = document.getElementById('info-dimensions');
+    const wireframeBtn = document.getElementById('wireframe-btn');
+    const quickWireframeBtn = document.getElementById('quick-wireframe-btn');
+    const autorotateBtn = document.getElementById('autorotate-btn');
+    const quickAutorotateBtn = document.getElementById('quick-autorotate-btn');
+    const resetCameraBtn = document.getElementById('reset-camera-btn');
+    const animToggleBtn = document.getElementById('anim-toggle-btn');
+    const animToggleLabel = document.getElementById('anim-toggle-label');
+    const envIntensitySlider = document.getElementById('env-intensity-slider');
+    const envIntensityValue = document.getElementById('env-intensity-value');
+    const bgSwatches = document.querySelectorAll('.bg-swatch');
+    const toastBox = document.getElementById('toast-box');
+    const toastIcon = document.getElementById('toast-icon');
+    const toastMessage = document.getElementById('toast-message');
+
+    const state = { wireframe: false, autoRotate: true, envIntensity: 1, bgColor: '#0c0f14', inspectorOpen: window.innerWidth >= 768 };
+    let toastTimeout = null;
+
+    function showToast(message, type = 'info') {
+      if (toastTimeout) clearTimeout(toastTimeout);
+      toastBox.classList.remove('hidden','bg-red-950/90','border-red-500/50','text-red-100','bg-amber-950/90','border-amber-500/50','text-amber-100','bg-slate-900/95','border-[#1caad9]/50','text-gray-100');
+      if (type === 'error') { toastBox.classList.add('bg-red-950/90','border-red-500/50','text-red-100'); toastIcon.textContent = '⚠️'; }
+      else if (type === 'warning') { toastBox.classList.add('bg-amber-950/90','border-amber-500/50','text-amber-100'); toastIcon.textContent = '💡'; }
+      else { toastBox.classList.add('bg-slate-900/95','border-[#1caad9]/50','text-gray-100'); toastIcon.textContent = '✨'; }
+      toastMessage.textContent = message;
+      toastTimeout = setTimeout(() => toastBox.classList.add('hidden'), 2500);
+    }
+    document.getElementById('toast-close').addEventListener('click', () => toastBox.classList.add('hidden'));
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(state.bgColor);
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 1000);
+    camera.position.set(2.8, 2, 3.4);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = state.envIntensity;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    scene.environment = pmremGenerator.fromScene(roomEnv, 0.04).texture;
+    scene.environmentIntensity = state.envIntensity;
+    roomEnv.dispose();
+    pmremGenerator.dispose();
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.4);
+    keyLight.position.set(5, 8, 6); keyLight.castShadow = true; scene.add(keyLight);
+    const fillLight = new THREE.DirectionalLight(0x88ccff, 0.55);
+    fillLight.position.set(-5, 3, -4); scene.add(fillLight);
+    const gridHelper = new THREE.GridHelper(8, 16, 0x3b4963, 0x1c2433);
+    gridHelper.position.y = -1.25; scene.add(gridHelper);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.autoRotate = state.autoRotate;
+    controls.autoRotateSpeed = 2.0;
+
+    let modelWrapper = new THREE.Group(); scene.add(modelWrapper);
+    let animMixer = null, animActions = [], isAnimPlaying = false, isSampleModelActive = true;
+    const animClock = new THREE.Clock();
+    const gltfLoader = new GLTFLoader(), objLoader = new OBJLoader(), stlLoader = new STLLoader();
+
+    function disposeObject3D(root) {
+      root.traverse(child => {
+        if (child.isMesh) {
+          child.geometry?.dispose();
+          if (child.material) {
+            (Array.isArray(child.material) ? child.material : [child.material]).forEach(mat => {
+              if (!mat) return;
+              Object.keys(mat).forEach(key => { if (mat[key]?.isTexture) mat[key].dispose(); });
+              mat.dispose();
+            });
+          }
+        }
+      });
+    }
+    function applyWireframeToModel(root, enabled) {
+      root.traverse(child => {
+        if (child.isMesh && child.material) (Array.isArray(child.material) ? child.material : [child.material]).forEach(mat => {
+          if ('wireframe' in mat) { mat.wireframe = enabled; mat.needsUpdate = true; }
+        });
+      });
+    }
+    function updateModelStats(root, filename) {
+      let triangles = 0, vertices = 0;
+      root.traverse(child => {
+        if (child.isMesh && child.geometry) {
+          const geom = child.geometry, posAttr = geom.attributes.position;
+          if (posAttr) { vertices += posAttr.count; triangles += geom.index ? Math.floor(geom.index.count / 3) : Math.floor(posAttr.count / 3); }
+        }
+      });
+      const box = new THREE.Box3().setFromObject(root), size = new THREE.Vector3();
+      box.getSize(size);
+      infoFilename.textContent = filename;
+      infoTriangles.textContent = triangles.toLocaleString('tr-TR');
+      infoVertices.textContent = vertices.toLocaleString('tr-TR');
+      infoDimensions.textContent = `${size.x.toFixed(2)} × ${size.y.toFixed(2)} × ${size.z.toFixed(2)}`;
+    }
+    function frameObjectToCamera(root) {
+      root.position.set(0,0,0); root.rotation.set(0,0,0); root.scale.set(1,1,1); root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(root), center = new THREE.Vector3(), size = new THREE.Vector3();
+      if (box.isEmpty()) { camera.position.set(3.2,2.2,3.8); controls.target.set(0,0,0); controls.update(); return; }
+      box.getCenter(center); box.getSize(size);
+      const maxDim = Math.max(size.x,size.y,size.z) || 1;
+      root.scale.setScalar(3.2 / maxDim); root.updateMatrixWorld(true);
+      const scaledBox = new THREE.Box3().setFromObject(root), scaledCenter = new THREE.Vector3(), scaledSize = new THREE.Vector3();
+      scaledBox.getCenter(scaledCenter); scaledBox.getSize(scaledSize);
+      root.position.set(-scaledCenter.x,-scaledCenter.y,-scaledCenter.z);
+      gridHelper.position.y = -scaledSize.y * .5 - .02;
+      const radius = Math.max(scaledSize.length() * .5,.8), fovRad = THREE.MathUtils.degToRad(camera.fov);
+      const distance = (radius / Math.sin(fovRad / 2)) * 1.18;
+      controls.target.set(0,0,0);
+      camera.position.set(distance*.72,distance*.45,distance*.85);
+      camera.near = Math.max(.01,distance/200); camera.far = Math.max(100,distance*50);
+      camera.updateProjectionMatrix(); controls.update();
+    }
+    function stopAndClearAnimations() {
+      if (animMixer) { animMixer.stopAllAction(); animMixer = null; }
+      animActions = []; isAnimPlaying = false;
+      animToggleBtn.classList.add('hidden'); animToggleBtn.classList.remove('flex','bg-amber-500/20');
+      animToggleLabel.textContent = 'Animasyon';
+    }
+    function setupAnimations(root, animations) {
+      stopAndClearAnimations();
+      if (!animations?.length) return;
+      animMixer = new THREE.AnimationMixer(root);
+      animActions = animations.map(clip => animMixer.clipAction(clip));
+      animToggleBtn.classList.remove('hidden'); animToggleBtn.classList.add('flex');
+      animToggleLabel.textContent = 'Oynat';
+    }
+    function setActiveModel(newObject, displayName, filename, animations = [], isSample = false) {
+      try {
+        stopAndClearAnimations(); disposeObject3D(modelWrapper); scene.remove(modelWrapper);
+        modelWrapper = new THREE.Group(); modelWrapper.add(newObject); scene.add(modelWrapper);
+        isSampleModelActive = isSample;
+        applyWireframeToModel(modelWrapper,state.wireframe);
+        frameObjectToCamera(modelWrapper); updateModelStats(modelWrapper,filename);
+        setupAnimations(newObject,animations); activeModelLabel.textContent = displayName;
+      } catch (err) { console.error('Model sahneye eklenirken hata oluştu:',err); showToast('Model sahneye yerleştirilirken bir hata oluştu.','error'); }
+    }
+
+    function createSampleProceduralModel() {
+      const group = new THREE.Group();
+      const knotGeo = new THREE.TorusKnotGeometry(.85,.24,140,24);
+      const knotMat = new THREE.MeshStandardMaterial({color:0x1caad9,metalness:.72,roughness:.22});
+      const knotMesh = new THREE.Mesh(knotGeo,knotMat); knotMesh.castShadow = true; knotMesh.receiveShadow = true; group.add(knotMesh);
+      const coreGeo = new THREE.OctahedronGeometry(.42,1);
+      const coreMat = new THREE.MeshStandardMaterial({color:0xf59e0b,metalness:.4,roughness:.3});
+      group.add(new THREE.Mesh(coreGeo,coreMat));
+      const ringGeo = new THREE.TorusGeometry(1.32,.025,16,100);
+      const ringMat = new THREE.MeshStandardMaterial({color:0xcbd5e1,metalness:.85,roughness:.18});
+      const ringMesh = new THREE.Mesh(ringGeo,ringMat); ringMesh.rotation.x = Math.PI/3; group.add(ringMesh);
+      return group;
+    }
+    function loadSampleModel() {
+      setActiveModel(createSampleProceduralModel(),'Örnek Model: Geometrik Heykel','Ornek_Heykel.procedural',[],true);
+    }
+
+    const SUPPORTED_EXTENSIONS = ['glb','gltf','obj','stl'];
+    function getFileExtension(filename='') { const parts = filename.toLowerCase().split('.'); return parts.length > 1 ? parts.pop() : ''; }
+    async function handleFileUpload(file) {
+      if (!file) return;
+      const ext = getFileExtension(file.name);
+      if (!SUPPORTED_EXTENSIONS.includes(ext)) { showToast(`"${ext || 'bilinmeyen'}" uzantısı desteklenmiyor. Lütfen .glb, .gltf, .obj veya .stl dosyası seçin.`,'error'); return; }
+      showToast(`"${file.name}" yükleniyor...`,'info');
+      try {
+        if (ext === 'glb' || ext === 'gltf') {
+          const arrayBuffer = await file.arrayBuffer();
+          if (ext === 'gltf') {
+            try {
+              const parsed = JSON.parse(new TextDecoder('utf-8').decode(arrayBuffer));
+              const hasExternalUri = (Array.isArray(parsed.buffers) && parsed.buffers.some(b => b.uri && !b.uri.startsWith('data:'))) ||
+                (Array.isArray(parsed.images) && parsed.images.some(img => img.uri && !img.uri.startsWith('data:')));
+              if (hasExternalUri) showToast('Bu .gltf dosyası harici doku/buffer yolları içeriyor. Gömülü dokular için .glb formatını kullanın.','warning');
+            } catch {}
+          }
+          gltfLoader.parse(arrayBuffer,'',gltf => {
+            const loadedScene = gltf.scene || gltf.scenes?.[0];
+            if (!loadedScene) { showToast('GLTF/GLB dosyasında görüntülenecek sahne bulunamadı.','error'); return; }
+            setActiveModel(loadedScene,file.name,file.name,gltf.animations || [],false);
+            showToast(`"${file.name}" başarıyla yüklendi.`,'info');
+          },err => { console.error('GLTF/GLB yükleme hatası:',err); showToast('GLTF/GLB dosyası okunamadı. Dosya bozuk olabilir veya harici kaynaklara ihtiyaç duyuyor olabilir.','error'); });
+        } else if (ext === 'obj') {
+          const textContent = await file.text();
+          if (/^\s*mtllib\s+/mi.test(textContent)) showToast('OBJ dosyasında harici .mtl malzeme referansı algılandı; model varsayılan stüdyo malzemesiyle yüklenecek.','warning');
+          const objGroup = objLoader.parse(textContent);
+          if (!objGroup || objGroup.children.length === 0) { showToast('OBJ dosyasında 3D geometri bulunamadı.','error'); return; }
+          const defaultMat = new THREE.MeshStandardMaterial({color:0xd0d7de,metalness:.2,roughness:.55});
+          objGroup.traverse(child => { if (child.isMesh && !child.material) child.material = defaultMat; });
+          setActiveModel(objGroup,file.name,file.name); showToast(`"${file.name}" başarıyla yüklendi.`,'info');
+        } else if (ext === 'stl') {
+          const geometry = stlLoader.parse(await file.arrayBuffer());
+          if (!geometry?.attributes?.position || geometry.attributes.position.count === 0) { showToast('STL dosyasında geçerli geometri verisi bulunamadı.','error'); return; }
+          if (!geometry.attributes.normal) geometry.computeVertexNormals();
+          const material = new THREE.MeshStandardMaterial({color:0x94a3b8,metalness:.35,roughness:.45});
+          setActiveModel(new THREE.Mesh(geometry,material),file.name,file.name); showToast(`"${file.name}" başarıyla yüklendi.`,'info');
+        }
+      } catch (error) { console.error('Dosya işleme hatası:',error); showToast('Dosya okunurken beklenmeyen bir hata oluştu.','error'); }
+      finally { fileInput.value = ''; }
+    }
+
+    uploadBtn.addEventListener('click',() => fileInput.click());
+    fileInput.addEventListener('change',e => { const selectedFile = e.target.files?.[0]; if (selectedFile) handleFileUpload(selectedFile); });
+    loadSampleBtn.addEventListener('click',() => { loadSampleModel(); showToast('Örnek 3D model yüklendi.','info'); });
+    function syncInspectorVisibility() { inspectorPanel.classList.toggle('hidden',!state.inspectorOpen); }
+    toggleInspectorBtn.addEventListener('click',() => { state.inspectorOpen = !state.inspectorOpen; syncInspectorVisibility(); });
+
+    function setWireframeState(enabled) {
+      state.wireframe = enabled; applyWireframeToModel(modelWrapper,state.wireframe);
+      const active = ['bg-[#1caad9]/20','border-[#1caad9]/50','text-white'];
+      const inactive = ['bg-white/[0.06]','border-white/[0.08]','text-gray-200'];
+      if (state.wireframe) { wireframeBtn.classList.remove(...inactive); wireframeBtn.classList.add(...active); quickWireframeBtn.classList.add('bg-[#1caad9]/20','text-white'); }
+      else { wireframeBtn.classList.remove(...active); wireframeBtn.classList.add(...inactive); quickWireframeBtn.classList.remove('bg-[#1caad9]/20','text-white'); }
+    }
+    wireframeBtn.addEventListener('click',() => setWireframeState(!state.wireframe));
+    quickWireframeBtn.addEventListener('click',() => setWireframeState(!state.wireframe));
+    function setAutoRotateState(enabled) {
+      state.autoRotate = enabled; controls.autoRotate = state.autoRotate;
+      const active = ['bg-[#1caad9]/20','border-[#1caad9]/50','text-white'];
+      const inactive = ['bg-white/[0.06]','border-white/[0.08]','text-gray-200'];
+      if (state.autoRotate) { autorotateBtn.classList.remove(...inactive); autorotateBtn.classList.add(...active); quickAutorotateBtn.classList.add('bg-[#1caad9]/20','text-white'); }
+      else { autorotateBtn.classList.remove(...active); autorotateBtn.classList.add(...inactive); quickAutorotateBtn.classList.remove('bg-[#1caad9]/20','text-white'); }
+    }
+    autorotateBtn.addEventListener('click',() => setAutoRotateState(!state.autoRotate));
+    quickAutorotateBtn.addEventListener('click',() => setAutoRotateState(!state.autoRotate));
+    resetCameraBtn.addEventListener('click',() => frameObjectToCamera(modelWrapper));
+    animToggleBtn.addEventListener('click',() => {
+      if (!animMixer || !animActions.length) return;
+      isAnimPlaying = !isAnimPlaying;
+      if (isAnimPlaying) { animActions.forEach(action => { action.paused = false; action.play(); }); animToggleBtn.classList.add('bg-amber-500/20'); animToggleLabel.textContent = 'Durdur'; }
+      else { animActions.forEach(action => { action.paused = true; }); animToggleBtn.classList.remove('bg-amber-500/20'); animToggleLabel.textContent = 'Oynat'; }
+    });
+    envIntensitySlider.addEventListener('input',e => {
+      const val = parseFloat(e.target.value); state.envIntensity = Number.isNaN(val) ? 1 : val;
+      scene.environmentIntensity = state.envIntensity; renderer.toneMappingExposure = state.envIntensity;
+      keyLight.intensity = 1.4 * state.envIntensity; fillLight.intensity = .55 * state.envIntensity;
+      envIntensityValue.textContent = state.envIntensity.toFixed(2);
+    });
+    bgSwatches.forEach(swatch => swatch.addEventListener('click',() => {
+      const colorHex = swatch.getAttribute('data-bg'); if (!colorHex) return;
+      state.bgColor = colorHex; scene.background = new THREE.Color(colorHex);
+      bgSwatches.forEach(btn => { btn.classList.remove('border-[#1caad9]','ring-2','ring-[#1caad9]/30'); btn.classList.add('border-white/20'); });
+      swatch.classList.remove('border-white/20'); swatch.classList.add('border-[#1caad9]','ring-2','ring-[#1caad9]/30');
+    }));
+
+    let dragCounter = 0;
+    window.addEventListener('dragenter',e => { e.preventDefault(); dragCounter++; dropOverlay.classList.remove('hidden'); dropOverlay.classList.add('flex'); });
+    window.addEventListener('dragover',e => e.preventDefault());
+    window.addEventListener('dragleave',e => { e.preventDefault(); dragCounter = Math.max(0,dragCounter-1); if (!dragCounter) { dropOverlay.classList.add('hidden'); dropOverlay.classList.remove('flex'); } });
+    window.addEventListener('drop',e => {
+      e.preventDefault(); dragCounter = 0; dropOverlay.classList.add('hidden'); dropOverlay.classList.remove('flex');
+      const droppedFile = e.dataTransfer?.files?.[0]; if (droppedFile) handleFileUpload(droppedFile);
+    });
+    window.addEventListener('keydown',e => { if (e.target && ['INPUT','TEXTAREA'].includes(e.target.tagName)) return; if (e.key.toLowerCase() === 'r') frameObjectToCamera(modelWrapper); });
+    function handleResize() {
+      const width = window.innerWidth, height = window.innerHeight;
+      camera.aspect = width / height; camera.updateProjectionMatrix();
+      renderer.setSize(width,height); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1,2));
+    }
+    window.addEventListener('resize',handleResize);
+
+    syncInspectorVisibility(); loadSampleModel();
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = animClock.getDelta();
+      if (isSampleModelActive && modelWrapper.children.length > 0) {
+        const sampleRoot = modelWrapper.children[0];
+        if (sampleRoot?.children?.length >= 2) { sampleRoot.children[1].rotation.y += .01; sampleRoot.children[1].rotation.x += .005; }
+      }
+      if (animMixer && isAnimPlaying) animMixer.update(delta);
+      controls.update(); renderer.render(scene,camera);
+    }
+    handleResize(); animate();
+  </script>
+</body>
+</html>
